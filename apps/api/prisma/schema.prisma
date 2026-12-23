@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Stage {
+  CREATED // added to the queue, nothing has run yet
+  DOWNLOADING
+  TRANSCRIBING
+  READY
+  TRANSLATING
+  TRANSLATED
+  DUBBING
+  DUBBED
+  RENDERING
+  DONE
+  FAILED
+}
+
+enum QueueStatus {
+  WAITING
+  WORKING
+  DONE
+  FAILED
+  SKIPPED
+}
+
+model Settings {
+  id             Int     @id @default(1)
+  skipExisting   Boolean @default(true)  // skip videos whose dubbed file already exists
+  useExistingSrt Boolean @default(true)  // use a Khmer .srt uploaded next to the video
+  burnSubtitles  Boolean @default(true)
+  originalVolume Float   @default(0.12)  // original sound under the Khmer voice
+  khmerVolume    Float   @default(1)
+  batchRunning   Boolean @default(false)
+}
+
+model Log {
+  id        Int      @id @default(autoincrement())
+  projectId String?
+  level     String   @default("info")
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Project {
+  id         String      @id @default(cuid())
+  title      String      @default("Untitled")
+  sourceUrl  String?     // null for uploaded files
+  queueStatus QueueStatus @default(WAITING)
+  queueOrder Int         @default(0)
+  khmerSrtPath String?   // optional Khmer .srt uploaded with the video
+  dubRev     Int         @default(0) // bumps every time the voice track is regenerated
+  style      Json        @default("{}") // subtitle look, logo and subtitle-cover placement (fractions of the video)
+  logoPath   String?
+  mediaReady Boolean     @default(false) // timeline thumbnails + waveform exist
+  duration   Float?
+  context    String      @default("") // story / scene background given to the translator
+  stage      Stage       @default(CREATED)
+  progress   Int         @default(0)
+  error      String?
+  videoPath  String?     // paths are relative to STORAGE_DIR
+  audioPath  String?
+  dubPath    String?
+  outputPath String?
+  characters Character[]
+  lines      Line[]
+  createdAt  DateTime    @default(now())
+}
+
+model Character {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  gender    String  @default("unknown") // male | female | unknown
+  age       String?                     // e.g. "teen", "30s", "elderly"
+  role      String?                     // relationship / status, e.g. "boss of Li Wei, strict"
+  tone      String?                     // e.g. "polite, formal" or "sarcastic, playful"
+  notes     String?
+  voice     String?                     // Azure voice name, empty = auto by gender
+  lines     Line[]
+}
+
+model Line {
+  id          String     @id @default(cuid())
+  projectId   String
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  index       Int
+  start       Float
+  end         Float
+  zh          String
+  km          String     @default("")
+  characterId String?
+  character   Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  ttsPath     String?    // null = no voice yet (also cleared when the text, speaker or speed changes)
+  ttsDur      Float?     // seconds of the finished voice clip
+  speed       Float?     // null = automatic fit to the time slot
+
+  @@index([projectId, index])
+}
+
+enum DownloadStatus {
+  WAITING
+  DOWNLOADING
+  DONE
+  FAILED
+}
+
+// A video saved from the Download page. Not part of the dubbing queue.
+model Download {
+  id        String         @id @default(cuid())
+  url       String
+  platform  String         // youtube | bilibili | facebook | tiktok
+  title     String
+  status    DownloadStatus @default(WAITING)
+  progress  Int            @default(0)
+  filePath  String?        // relative to STORAGE_DIR
+  thumbPath String?
+  error     String?
+  createdAt DateTime       @default(now())
+}

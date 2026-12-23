@@ -1,0 +1,9 @@
+{
+  "name": "khmer-dub",
+  "private": true,
+  "scripts": {
+    "infra": "docker compose up -d",
+    "dev:api": "npm --prefix apps/api run start:dev",
+    "dev:web": "npm --prefix apps/web run dev"
+  }
+}
